@@ -86,5 +86,10 @@ Run the tests with `python3 -m unittest discover -s scripts/tests`.
 - With real rows, unusual amounts, dates or locations can still identify someone even when names are gone.
 - Make sure you are allowed to share the dashboard.
 
-Unofficial, not affiliated with Tableau or Salesforce. The files in `schemas/` come from
-[tableau-document-schemas](https://github.com/tableau/tableau-document-schemas) (Apache-2.0).
+## License
+
+[MIT](LICENSE), except the files in `schemas/`, which come from
+[tableau-document-schemas](https://github.com/tableau/tableau-document-schemas) and keep their
+[Apache-2.0 license](schemas/LICENSE-tableau-document-schemas.txt).
+
+Unofficial, not affiliated with Tableau or Salesforce.
