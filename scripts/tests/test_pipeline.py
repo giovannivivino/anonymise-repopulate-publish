@@ -10,7 +10,7 @@ import unittest
 import zipfile
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-REAL = ("Acme", "joe@real.example", "A0123", "real.server", "Real Brand")
+REAL = ("Acme", "joe@real.example", "A0123", "real.server", "Globex")
 COLS = (("customer", "string"), ("code", "string"), ("mail", "string"), ("amount", "real"), ("status", "string"))
 
 
@@ -22,7 +22,7 @@ def workbook():
     columns = "".join(f"<column datatype='{t}' name='[{c}]' />" for c, t in COLS)
     relation = "<relation name='sqlproxy' table='[sqlproxy]' type='table' />"
     return f"""<?xml version='1.0' encoding='utf-8' ?>
-<workbook source-build='2026.1' version='26.1' xml:base='https://real.server'><datasources><datasource caption='Orders' name='{name}'><connection class='sqlproxy' dbname='orders'>{relation}<metadata-records><metadata-record class='capability'><attributes><attribute datatype='string' name='datasource'>"<![CDATA[<datasource><connection><cols>{maps}</cols></connection></datasource>]]>"</attribute></attributes></metadata-record>{records}</metadata-records></connection>{columns}<column caption='Flag' datatype='boolean' name='[Calculation_1]'><calculation class='tableau' formula='[code] = &quot;A0123&quot; or [code] = &quot;A0456&quot; or [mail]=&quot;joe@real.example&quot; or [status]=&quot;Real Brand&quot;' /></column><object-graph><objects><object caption='o' id='obj_orders'><properties context=''>{relation}</properties></object></objects></object-graph></datasource></datasources><worksheets><worksheet name='S1'><table><view><datasources><datasource caption='Orders' name='{name}' /></datasources><filter class='categorical' column='[{name}].[none:customer:nk]'><groupfilter function='member' level='[none:customer:nk]' member='&quot;Acme&quot;' /></filter></view></table></worksheet></worksheets></workbook>""".replace("\n", "\r\n")
+<workbook source-build='2026.1' version='26.1' xml:base='https://real.server'><datasources><datasource caption='Orders' name='{name}'><connection class='sqlproxy' dbname='orders'>{relation}<metadata-records><metadata-record class='capability'><attributes><attribute datatype='string' name='datasource'>"<![CDATA[<datasource><connection><cols>{maps}</cols></connection></datasource>]]>"</attribute></attributes></metadata-record>{records}</metadata-records></connection>{columns}<column caption='Flag' datatype='boolean' name='[Calculation_1]'><calculation class='tableau' formula='[code] = &quot;A0123&quot; or [code] = &quot;A0456&quot; or [mail]=&quot;joe@real.example&quot; or [status]=&quot;Globex&quot;' /></column><object-graph><objects><object caption='o' id='obj_orders'><properties context=''>{relation}</properties></object></objects></object-graph></datasource></datasources><worksheets><worksheet name='Globex S1'><layout-options><title><formatted-text><run>Globex sales, ask joe@real.example about A0123</run></formatted-text></title></layout-options><table><view><datasources><datasource caption='Orders' name='{name}' /></datasources><filter class='categorical' column='[{name}].[none:customer:nk]'><groupfilter function='member' level='[none:customer:nk]' member='&quot;Acme&quot;' /></filter></view></table></worksheet></worksheets><dashboards><dashboard name='Globex overview'><zones><zone id='1' type-v2='bitmap' param='Image/Globex logo.png' /></zones></dashboard></dashboards></workbook>""".replace("\n", "\r\n")
 
 
 @unittest.skipUnless(importlib.util.find_spec("openpyxl"), "openpyxl not installed")
@@ -32,11 +32,13 @@ class PipelineTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         with zipfile.ZipFile(self.dir / "src.twbx", "w") as z:
-            z.writestr("b.twb", workbook())
+            z.writestr("Globex.twb", workbook())
+            z.writestr("Image/Globex logo.png", b"image")
+        (self.dir / "terms.txt").write_text("\n".join(REAL), encoding="utf-8")
         self.config("c.json", {"key_columns": ["customer"], "member_labels": {"customer": "Customer"},
                                "code_prefixes": "AB", "default_rows": 200, "entities": 20,
-                               "literal_map": {"Real Brand": "Brand"}})
-        self.config("r.json", {"code_prefixes": "AB", "value_map": {"Brand": "Label"}})
+                               "text_map": {"Globex": "Demo"}})
+        self.config("r.json", {"code_prefixes": "AB", "value_map": {"Demo": "Label"}, "text_map": {"Demo": "Sample"}})
 
     def config(self, name, data):
         (self.dir / name).write_text(json.dumps(data), encoding="utf-8")
@@ -50,6 +52,7 @@ class PipelineTest(unittest.TestCase):
         out = []
         with zipfile.ZipFile(self.dir / twbx) as z:
             for n in z.namelist():
+                out.append(n)
                 if n.endswith(".xlsx"):
                     with z.open(n) as f, zipfile.ZipFile(f) as x:
                         out += [x.read(m).decode("utf-8", "replace") for m in x.namelist()]
@@ -65,6 +68,15 @@ class PipelineTest(unittest.TestCase):
             text = self.content(book)
             for value in REAL:
                 self.assertNotIn(value, text, f"{value} in {book}")
+        self.run_script("check_leaks.py", "demo.twbx", "demo.xlsx", "final.twbx", "final.xlsx", "--terms", "terms.txt")
+
+    def test_leak_check_finds_every_listed_value(self):
+        p = subprocess.run([sys.executable, str(SCRIPTS / "check_leaks.py"), "src.twbx", "--terms", "terms.txt"],
+                           cwd=self.dir, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        for value in REAL:
+            self.assertIn(repr(value), p.stdout)
+        self.assertIn("(file name)", p.stdout)
 
     def test_code_map_is_one_to_one_and_not_a_fixed_formula(self):
         seen = set()

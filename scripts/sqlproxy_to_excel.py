@@ -6,19 +6,23 @@ workbook filters, bins and calcs compare with, so most filtered sheets keep some
 verify_excel_filters.py. See references/anonymise.md.
 Also writes OUT.xlsx.analysis.json (columns and literals found): a debug file, don't share it.
 
-config.json (every key optional; keep it private, it lists the real values):
+config.json (every key optional; keep it private, it lists the real values). text_map runs first, so the other keys
+must use the names that result from it. It is case-sensitive: list each spelling.
   {"key_columns": ["customer_id", "customer_name"],   # one shared pool each, in every source: blends still match
    "entities": 300,                                   # size of those pools
    "member_labels": {"customer_name": "Customer"},    # filter members of this column -> "Customer 001", ...
    "code_prefixes": "AB", "code_digits": 4,           # codes such as A0123 in literals get a random one-to-one code
-   "literal_map": {"Real Brand": "Brand"},            # other literals to replace
+   "text_map": {"Real Brand": "Demo"},                # replaced everywhere: sheet names, titles, texts, fields, files
+   "literal_map": {"active": "on"},                   # replaced only in literals: formulas, filters, aliases, captions
    "rows": {"Orders": 20000}, "default_rows": 5000,   # rows per datasource caption
    "start": "2024-01-01", "end": "2026-01-31"}        # date span; end defaults to today
 """
-import html, json, math, random, re, secrets, sys, uuid, zipfile, datetime as dt, hashlib, collections
+import html, json, math, os, random, re, secrets, sys, uuid, zipfile, datetime as dt, hashlib, collections
 import xml.etree.ElementTree as ET
 from openpyxl import Workbook
 
+if len(sys.argv) < 4:
+    sys.exit(__doc__)
 SRC = sys.argv[1]
 OUT_TWBX = sys.argv[2]
 OUT_XLSX = sys.argv[3]
@@ -28,9 +32,19 @@ TODAY = dt.date.fromisoformat(CFG['end']) if CFG.get('end') else dt.date.today()
 START = dt.date.fromisoformat(CFG['start']) if CFG.get('start') else TODAY - dt.timedelta(days=3 * 365)
 KEYS = {k.lower() for k in CFG.get('key_columns', [])}
 
+if not CFG:
+    print('WARNING: no config, so real names in filters, formulas, sheet names and texts are kept')
+
+def apply_text_map(t):
+    """Replace every text_map entry anywhere in a text or file name, plain or XML-escaped, longest first."""
+    for a, b in sorted(CFG.get('text_map', {}).items(), key=lambda kv: -len(kv[0])):
+        t = t.replace(html.escape(a, quote=True).replace('&#x27;', '&apos;'), html.escape(b, quote=True).replace('&#x27;', '&apos;'))
+        t = t.replace(a, b)
+    return t
+
 z = zipfile.ZipFile(SRC)
 twb_name = [n for n in z.namelist() if n.endswith('.twb')][0]
-s = z.read(twb_name).decode('utf-8')
+s = apply_text_map(z.read(twb_name).decode('utf-8'))
 
 # ---------------------------------------------------------------- 1. anonymise literals
 log = collections.Counter()
@@ -57,11 +71,13 @@ CODE_RE = re.compile(r"(?<![A-Za-z0-9_.\-])([%s])(\d{%d})(?![A-Za-z0-9_\-])" % (
 email_map = {}
 def map_email(m):
     e = m.group(0).lower()
+    if e.endswith('@example.com'):
+        return m.group(0)
     if e not in email_map:
         email_map[e] = f"user{len(email_map) + 1:03d}@example.com"
     log['email'] += 1
     return email_map[e]
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[a-z]{2,}")
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
 def anon_attr_text(t):
     t = EMAIL_RE.sub(map_email, t)
@@ -109,6 +125,8 @@ s = re.sub(r"(\s(?:member|from|to)=')([^']*)(')", map_member, s)
 for attr in ('formula', 'value', 'key', 'caption', 'alias'):
     s = sub_attr(attr, s)
 s = re.sub(r"(<bucket>)([^<]*)(</bucket>)", lambda m: m.group(1) + rewrite(m.group(2), anon_attr_text) + m.group(3), s)
+s = re.sub(r"(<run\b[^>]*>)([^<]*)(</run>)", lambda m: m.group(1) + rewrite(m.group(2), anon_attr_text) + m.group(3), s)
+s = EMAIL_RE.sub(map_email, s)  # anywhere else: descriptions, comments, settings
 
 # workbook-level identifying metadata
 s = re.sub(r"\s_\.fcp\.WorkbookFingerprinting\.true\.\.\.[\w-]+='[^']*'", '', s)
@@ -409,10 +427,11 @@ if left:
 
 s = s.replace('\r\n', '\n').replace('\n', '\r\n')
 with zipfile.ZipFile(OUT_TWBX, 'w', zipfile.ZIP_DEFLATED) as zo:
-    zo.writestr(twb_name, s.encode('utf-8'))
+    zo.writestr(os.path.splitext(os.path.basename(OUT_TWBX))[0] + '.twb', s.encode('utf-8'))
     zo.write(OUT_XLSX, XLSX_IN_PKG)
     for n in z.namelist():  # keep packaged images/shapes (redraw logos in them before sharing)
         if not n.endswith(('.twb', '/')) and not n.startswith('Data/'):
-            zo.writestr(n, z.read(n))
+            zo.writestr(apply_text_map(n), z.read(n))
+            print('kept from the source, check it yourself:', apply_text_map(n))
 open(OUT_TWBX[:-1], 'w', encoding='utf-8', newline='').write(s)
-print('written', OUT_TWBX)
+print('written', OUT_TWBX, '- now run check_leaks.py')

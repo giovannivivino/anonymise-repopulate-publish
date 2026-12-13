@@ -22,7 +22,7 @@ Example requests:
 |---|---|
 | Anonymise | Replaces the names, codes and e-mails you list, and removes server addresses, thumbnails and author metadata |
 | Repopulate | Generates synthetic rows designed to fit the workbook's filters, or exports the real rows with personal columns replaced |
-| Check | Validates the XML and counts the rows each worksheet keeps after its filters |
+| Check | Validates the XML, counts the rows each worksheet keeps after its filters, and searches the result for the names you list |
 | Restyle | Guidance on colour, type and layout for a neutral, brand-free look |
 | Publish | Guidance for Tableau Public, including the errors that block an upload. You approve and publish |
 
@@ -33,6 +33,7 @@ Example requests:
 | `sqlproxy_to_excel.py` | Replaces every published data source with one Excel file of synthetic data |
 | `verify_excel_filters.py` | Counts the rows each worksheet keeps after its filters |
 | `remap_demo_workbook.py` | Replaces remaining names, codes and fields, and removes what Tableau added on the last save |
+| `check_leaks.py` | Searches the finished workbook, including Excel and Hyper data, for the real names you list |
 | `real_csv/export_csv.py` | Exports real data to CSV with the listed personal columns anonymised |
 | `real_csv/rewrite_twb.py` | Points the workbook at those CSV files and updates its filters |
 | `real_csv/tab_rest.py` | Small Tableau REST helper for downloading sources (macOS, token from the Keychain) |
@@ -48,7 +49,7 @@ Example requests:
   "key_columns": ["customer_name"],
   "member_labels": {"customer_name": "Customer"},
   "code_prefixes": "AB",
-  "literal_map": {"Real Brand": "Brand"},
+  "text_map": {"Real Brand": "Demo"},
   "default_rows": 5000
 }
 ```
@@ -56,7 +57,11 @@ Example requests:
 ```bash
 python3 scripts/sqlproxy_to_excel.py sales.twbx demo.twbx demo.xlsx config.json
 python3 scripts/verify_excel_filters.py demo.twb demo.xlsx
+python3 scripts/check_leaks.py demo.twbx --terms real-names.txt
 ```
+
+`text_map` is applied everywhere: sheet names, titles, texts, fields and file names. `real-names.txt` has one real name,
+code or address per line.
 
 All options are described at the top of each script.
 
@@ -71,7 +76,7 @@ All options are described at the top of each script.
 ## Requirements
 
 - Python 3 and `openpyxl` for the synthetic-data scripts
-- `tableauhyperapi` for the real-data scripts
+- `tableauhyperapi` for the real-data scripts, and for checking Hyper extracts
 - `xmllint` or `lxml` for schema validation
 - Tableau Desktop on macOS for rendering only
 
@@ -81,8 +86,8 @@ Run the tests with `python3 -m unittest discover -s scripts/tests`.
 
 **No script can guarantee that a workbook is anonymous.** These replace what they recognise and what you list.
 
-- Search the final file for every real name, and look at the images yourself.
-- Keep config files, value maps and `*.analysis.json` private: they identify the original data.
+- Run `check_leaks.py` with every real name, and look at the images yourself. It finds only what you list.
+- Keep config files, name lists, value maps and `*.analysis.json` private: they identify the original data.
 - With real rows, unusual amounts, dates or locations can still identify someone even when names are gone.
 - Make sure you are allowed to share the dashboard.
 

@@ -9,6 +9,8 @@ import html, json, re, sys, zipfile, hashlib, collections, os
 import xml.etree.ElementTree as ET
 from tableauhyperapi import HyperProcess, Telemetry, Connection, CreateMode
 
+if len(sys.argv) < 5:
+    sys.exit(__doc__)
 SRC, OUT_TWBX, CSV_DIR, CONFIG = sys.argv[1:5]
 CFG = json.load(open(CONFIG, encoding='utf-8'))
 ROOT = CFG['root']
@@ -16,6 +18,13 @@ PKG_DIR = 'Data'
 rep = json.load(open(f'{ROOT}/work/export_report.json', encoding='utf-8'))
 HI_PATH = f'{ROOT}/api/dl/hyper_info.json'
 hi = json.load(open(HI_PATH)) if os.path.exists(HI_PATH) else {}
+def apply_text_map(t):
+    """Replace every text_map entry anywhere in a text or file name, plain or XML-escaped, longest first."""
+    for a, b in sorted(CFG.get('text_map', {}).items(), key=lambda kv: -len(kv[0])):
+        t = t.replace(html.escape(a, quote=True).replace('&#x27;', '&apos;'), html.escape(b, quote=True).replace('&#x27;', '&apos;'))
+        t = t.replace(a, b)
+    return t
+
 z = zipfile.ZipFile(SRC)
 twb_name = [n for n in z.namelist() if n.endswith('.twb')][0]
 s = z.read(twb_name).decode('utf-8')
@@ -251,6 +260,13 @@ left = [s[m.start() - 150:m.start() + 60] for m in re.finditer('sqlproxy', s)]
 if left:
     print(len(left)); [print(repr(x)) for x in left[:4]]; sys.exit(1)
 
+for v in DS.values():
+    renamed = [c for c, _ in v['cols'] if apply_text_map(c) != c]
+    if renamed:
+        sys.exit(f"text_map would rename columns {renamed} of {v['file']}, but not the CSV header: rename them first")
+s = re.sub(r"(<run\b[^>]*>)([^<]*)(</run>)", lambda m: m.group(1) + EMAIL_RE.sub(
+    lambda e: map_str(e.group(0)), m.group(2)) + m.group(3), s)
+s = apply_text_map(s)
 s = s.replace('\r\n', '\n').replace('\n', '\r\n')
 open(OUT_TWBX[:-1], 'w', encoding='utf-8', newline='').write(s)
 print('remaps:', dict(log))
@@ -258,8 +274,11 @@ print('datasources:', {v['caption']: (v['file'], v['rows']) for v in DS.values()
 if '--no-pack' in sys.argv:
     sys.exit(0)
 with zipfile.ZipFile(OUT_TWBX, 'w', zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zo:
-    zo.writestr(twb_name, s.encode('utf-8'))
+    zo.writestr(os.path.splitext(os.path.basename(OUT_TWBX))[0] + '.twb', s.encode('utf-8'))
     for v in DS.values():
-        zo.write(os.path.join(CSV_DIR, v['file']), f"{PKG_DIR}/{v['file']}")
+        zo.write(os.path.join(CSV_DIR, v['file']), f"{PKG_DIR}/{apply_text_map(v['file'])}")
         print('packed', v['file'], flush=True)
-print('written', OUT_TWBX)
+dropped = [n for n in z.namelist() if not n.endswith(('.twb', '/')) and not n.startswith('Data/')]
+if dropped:
+    print('not copied (add them back once checked):', dropped)
+print('written', OUT_TWBX, '- now run check_leaks.py')

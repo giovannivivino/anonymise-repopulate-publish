@@ -14,7 +14,8 @@ config.json:
                   "round2": ["latitude"]},       # numeric columns coarsened to 2 decimals
      "<dbname>": {"caption": "Targets", "vds": true, "pii": {}}},              # read from a VDS dump
    "exclude": {"STAFF": "v = 'N/A'"},            # SQL condition: placeholder values kept as they are
-   "range_filters": {"[none:customer_name:nk]": "ORG"}}                        # used by rewrite_twb.py
+   "range_filters": {"[none:customer_name:nk]": "ORG"},                        # used by rewrite_twb.py
+   "text_map": {"Real Brand": "Demo"}}           # used by rewrite_twb.py: sheet names, titles, texts, file names
 Categories: ORG SLUG STAFF PERSON EMAIL IBAN PHONE ADDRESS WEBSITE TAXID CODE.
 
 Inputs under root: api/dl/hyper_info.json {"<dbname>": {"file": "x.hyper", "cols": [["\\"col\\"", "TEXT"], ...]}},
@@ -24,6 +25,8 @@ import json, os, re, sys, time, datetime as dt
 from tableauhyperapi import (HyperProcess, Telemetry, Connection, CreateMode, TableDefinition, SqlType,
                              TableName, Inserter, escape_name, escape_string_literal)
 
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
 CFG = json.load(open(sys.argv[1], encoding='utf-8'))
 ROOT = CFG['root']
 OUT = sys.argv[2] if len(sys.argv) > 2 else f'{ROOT}/out/Data'

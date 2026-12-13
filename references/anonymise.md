@@ -23,7 +23,8 @@ images. Search UTF-16 as well.
 - **Leftovers:** remove parameters and sheets from other projects.
 - **Images:** redraw baked text and logos inside background images.
 
-Final gate: a scanner that fails on any real-world keyword in any zipped file.
+Final gate: [check_leaks.py](../scripts/check_leaks.py) `FILE... --terms terms.txt` fails on any listed name in any
+packaged file. It cannot read images, and it finds only the terms listed.
 
 ## Replace published data sources with Excel
 

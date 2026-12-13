@@ -6,6 +6,8 @@ Evaluates raw columns, plain aliases ([field]) and bins/groups. Filters on other
 "unevaluated": add them to CALCS below for your workbook."""
 import sys, re, datetime as dt, collections, xml.etree.ElementTree as ET, openpyxl
 
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
 TWB, XLSX = sys.argv[1], sys.argv[2]
 TODAY = dt.date.today()
 r = ET.parse(TWB).getroot()

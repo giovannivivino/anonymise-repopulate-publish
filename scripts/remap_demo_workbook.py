@@ -6,16 +6,24 @@ config.json (every key optional; keep it private, it lists the real values):
   {"code_prefixes": "AB", "code_digits": 4,            # codes such as A0123 get a random one-to-one code
    "value_map": {"Real Brand": "Brand"},               # literal values, in data and formulas
    "field_map": {"real_brand_flag": "brand_flag"},     # field names, in the twb and the xlsx header
-   "text_map": {"https://real.url/": "https://example.com/"}}   # anywhere in the twb
+   "text_map": {"Real Brand": "Demo"}}                 # replaced everywhere, in the twb, the xlsx and file names
 """
-import html, io, json, re, secrets, sys, zipfile, openpyxl
+import html, io, json, os, re, secrets, sys, zipfile, openpyxl
 
+if len(sys.argv) < 5:
+    sys.exit(__doc__)
 SRC, OUT, OUT_XLSX, CONFIG = sys.argv[1:5]
 CFG = json.load(open(CONFIG, encoding='utf-8'))
 VALUE_MAP = list(CFG.get('value_map', {}).items())
 FIELD_MAP = list(CFG.get('field_map', {}).items())
-TEXT_MAP = list(CFG.get('text_map', {}).items())
 PREFIXES, DIGITS = CFG.get('code_prefixes', ''), CFG.get('code_digits', 4)
+
+def apply_text_map(t):
+    """Replace every text_map entry anywhere in a text or file name, plain or XML-escaped, longest first."""
+    for a, b in sorted(CFG.get('text_map', {}).items(), key=lambda kv: -len(kv[0])):
+        t = t.replace(html.escape(a, quote=True).replace('&#x27;', '&apos;'), html.escape(b, quote=True).replace('&#x27;', '&apos;'))
+        t = t.replace(a, b)
+    return t
 
 code_map, code_used = {}, set()
 def new_code(num):
@@ -61,8 +69,11 @@ s = z.read(twb_name).decode('utf-8')
 s = attr_sub(s, ['formula', 'member', 'from', 'to', 'value', 'key', 'alias'])
 s = re.sub(r"(<bucket>)([^<]*)(</bucket>)", lambda m: m.group(1) + (reesc(remap_value(html.unescape(m.group(2))))
                                                                       if remap_value(html.unescape(m.group(2))) != html.unescape(m.group(2)) else m.group(2)) + m.group(3), s)
-for a, b in FIELD_MAP + TEXT_MAP:
+s = re.sub(r"(<run\b[^>]*>)([^<]*)(</run>)", lambda m: m.group(0) if remap_value(html.unescape(m.group(2))) == html.unescape(m.group(2))
+           else m.group(1) + reesc(remap_value(html.unescape(m.group(2)))) + m.group(3), s)
+for a, b in FIELD_MAP:
     s = s.replace(a, b)
+s = apply_text_map(s)
 s = re.sub(r"(<setting key='dashboardUrl' value=')[^']*'", r"\1https://example.com/dashboard'", s)
 # sanitise what the last Desktop save re-added
 s = re.sub(r"\s_\.fcp\.WorkbookFingerprinting\.true\.\.\.[\w-]+='[^']*'", '', s)
@@ -74,6 +85,8 @@ s = s.replace('\r\n', '\n').replace('\n', '\r\n')
 wb = openpyxl.load_workbook(io.BytesIO(z.read(xlsx_name)))
 changed = 0
 for ws in wb.worksheets:
+    if apply_text_map(ws.title) != ws.title:
+        ws.title = apply_text_map(ws.title)
     for row in ws.iter_rows():
         for c in row:
             if isinstance(c.value, str):
@@ -82,6 +95,7 @@ for ws in wb.worksheets:
                     if c.row == 1: nv = nv.replace(a, b)
                 if c.row > 1:
                     nv = remap_value(nv)
+                nv = apply_text_map(nv)
                 if nv != c.value:
                     c.value = nv
                     changed += 1
@@ -89,10 +103,11 @@ wb.save(OUT_XLSX)
 print('xlsx cells changed', changed)
 
 with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED) as zo:
-    zo.writestr(twb_name, s.encode('utf-8'))
-    zo.write(OUT_XLSX, xlsx_name)
+    zo.writestr(os.path.splitext(os.path.basename(OUT))[0] + '.twb', s.encode('utf-8'))
+    zo.write(OUT_XLSX, apply_text_map(xlsx_name))
     for n in z.namelist():
         if n not in (twb_name, xlsx_name):
-            zo.writestr(n, z.read(n))
+            zo.writestr(apply_text_map(n), z.read(n))
+            print('kept from the source, check it yourself:', apply_text_map(n))
 open(OUT[:-1], 'w', encoding='utf-8', newline='').write(s)
-print('written', OUT)
+print('written', OUT, '- now run check_leaks.py')

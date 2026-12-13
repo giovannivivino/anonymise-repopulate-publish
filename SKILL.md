@@ -37,11 +37,12 @@ extract as described in [synthetic-data](references/synthetic-data.md).
 
 1. **Inspect.** List pages, data sources and calculations. Ask the user which names, brands, codes and people
    must not survive, and write them to a private keyword list.
-2. **Write the config.** The format is in the docstring of each script.
+2. **Write the config.** The format is in the docstring of each script. Put brands and people in `text_map`, which covers
+   sheet names, titles, texts, fields and file names; `literal_map` covers only formulas, filters and captions.
 3. **Build.** Run the scripts for the chosen path.
 4. **Validate.** Check the structure, then check that the filters leave rows in every worksheet.
-5. **Check for leaks.** Search every file in the package for every keyword, ignoring case, in UTF-8 and UTF-16,
-   including Hyper files. Look at the images yourself. Any hit means going back to step 2.
+5. **Check for leaks.** Run `check_leaks.py` on every file to deliver, with the keyword list. Any finding, or a file it
+   could not check, means going back to step 2. Look at the images yourself: the script only lists them.
 6. **Review in Tableau.** Ask the user to open the result, or offer to render it. Desktop adds identifying metadata
    on every save, so repeat the clean-up and step 5 after the last save.
 7. **Deliver.** Say what was replaced, what was not checked, and which files are private.
@@ -64,6 +65,7 @@ python3 scripts/real_csv/export_csv.py config.json csv_dir
 python3 scripts/real_csv/rewrite_twb.py book.twbx out.twbx csv_dir config.json
 
 # validation
+python3 scripts/check_leaks.py demo.twbx demo.xlsx --terms real-names.txt
 python3 scripts/twb_tool.py validate demo.twbx --against book.twbx
 python3 scripts/twb_tool.py xsd demo.twbx --against book.twbx
 python3 scripts/check_all_sheets.py demo.twb check.twb        # copy with every sheet on a dashboard

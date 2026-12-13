@@ -2,6 +2,8 @@
 Usage: check_all_sheets.py book.twb tmp_copy.twb ; then twb_tool.py render tmp_copy.twb -d "CHK 1" ... --yes
 Render the copy, never the delivered file; delete it afterwards."""
 import re, sys, uuid, html
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
 src, dst = sys.argv[1:3]
 s = open(src, encoding='utf-8', newline='').read()
 names = [html.unescape(n) for n in re.findall(r"<worksheet name='([^']*)'>", s)]
